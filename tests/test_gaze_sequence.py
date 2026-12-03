@@ -3,10 +3,12 @@ import unittest
 from unittest.mock import patch
 
 import pandas as pd
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from src.components import content_editor
 from src.models.actions import MultiGazeValue
+from src.services.import_export import ImportExportService
 
 
 class GazeSequenceTest(unittest.TestCase):
@@ -20,13 +22,13 @@ class GazeSequenceTest(unittest.TestCase):
         steps = [{"user_id": "7", "duration": 0}, {"target": "group", "duration": 20},
                  {"target": [4, 9, 4], "duration": 30}, {"user_id": "{{speaker}}", "duration": 5}]
         MultiGazeValue(gaze_targets=steps)
-        self.assertEqual(self.render(steps), {"gaze_targets": [{"target": 7, "duration": 0}, *steps[1:]], "loop": True})
+        self.assertEqual(self.render(steps), [{"gaze_targets": [{"target": 7, "duration": 0}, *steps[1:]], "loop": True}])
 
     def test_edits_accept_only_supported_targets(self):
         for text in ["Group", "[]", "[1,true]", "[-2]", "0.5", "2147483648", '"7"']:
             with self.subTest(text=text):
                 self.assertIsNone(self.render([], {"target": [text], "duration": [1]}))
-        self.assertEqual(self.render([], {"target": ["[0,2]", "group"], "duration": [100, 50]})["gaze_targets"],
+        self.assertEqual(self.render([], {"target": ["[0,2]", "group"], "duration": [100, 50]})[0]["gaze_targets"],
                          [{"target": [0, 2], "duration": 100}, {"target": "group", "duration": 50}])
 
 
@@ -37,20 +39,39 @@ class GazeSequenceTest(unittest.TestCase):
                 f"st.json(render_gaze_sequence({{'gaze_targets': {steps!r}}}, 'seq'))"
             ).run()
             self.assertFalse(app.exception)
-            self.assertEqual(json.loads(app.json[0].value)["gaze_targets"], steps)
+            self.assertEqual(json.loads(app.json[0].value)[0]["gaze_targets"], steps)
 
-    def test_task_builder_applies_mixed_sequence_to_working_task(self):
+    def test_task_export_reopens_in_content_editor(self):
         app = AppTest.from_file("views/task_builder.py").run()
         templates = app.selectbox[0]
         templates.select(next(option for option in templates.options if option.startswith("Complex -"))).run()
         app.button(key="btn_11").click().run()
         rows = pd.DataFrame({"target": ["7", "group", "[4, 9]"], "duration": [10, 20, 30]})
-        with patch("streamlit.data_editor", return_value=rows):
+        with patch("streamlit.data_editor", return_value=rows), patch.object(st, "download_button") as download:
             next(button for button in app.button if button.label == "Apply gaze sequence").click().run()
         self.assertFalse(app.exception)
-        action = next(a for a in app.session_state["working_task"]["actions"] if a["action_id"] == 11)
-        self.assertEqual(action["action_content"][0]["value"], {
+        task = json.loads(download.call_args.kwargs["data"])
+        action = next(a for a in task["actions"] if a["action_id"] == 11)
+        blocks = action["action_content"]
+        self.assertEqual(blocks[0]["value"], [{
             "gaze_targets": [{"target": 7, "duration": 10}, {"target": "group", "duration": 20},
                              {"target": [4, 9], "duration": 30}],
             "loop": True,
-        })
+        }])
+        reopened = AppTest.from_string(
+            "import streamlit as st\nfrom src.components.content_editor import _render_gaze_content\n"
+            f"st.json(_render_gaze_content({blocks!r}, 'reopened'))"
+        ).run()
+        self.assertFalse(reopened.exception)
+        self.assertFalse(reopened.error)
+        self.assertEqual(json.loads(reopened.json[0].value), blocks)
+
+    def test_export_of_untouched_legacy_content(self):
+        sequence = {"gaze_targets": [{"user_id": "7", "duration": 100}], "loop": True}
+        block = {"value_type": "JSON_GAZE_MULTI_INDIVIDUAL", "value": sequence, "metainfo": "saved"}
+        exporter = ImportExportService()
+        task = {"actions": [{"action_content": [block]}]}
+        exported = json.loads(exporter.export_json(task))
+        self.assertEqual(exported["actions"][0]["action_content"], [{**block, "value": [sequence]}])
+        self.assertEqual(json.loads(exporter.export_json(exported)), exported)
+        self.assertEqual(block["value"], sequence)

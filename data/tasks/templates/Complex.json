@@ -192,15 +192,17 @@
       "action_type": "HARU_GAZE",
       "action_content": [
         {
-          "value": {
-            "gaze_targets": [
-              {
-                "target": [1, 2, 3],
-                "duration": 3000
-              }
-            ],
-            "loop": true
-          },
+          "value": [
+            {
+              "gaze_targets": [
+                {
+                  "target": [1, 2, 3],
+                  "duration": 3000
+                }
+              ],
+              "loop": true
+            }
+          ],
           "value_type": "JSON_GAZE_MULTI_INDIVIDUAL",
           "metainfo": "Cycle through participants while showing avatars"
         }

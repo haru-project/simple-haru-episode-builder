@@ -161,8 +161,10 @@ def _render_conversate_content(content: list, key_prefix: str) -> list:
     return result if result else []
 
 
-def render_gaze_sequence(value: dict, key: str) -> dict | None:
+def render_gaze_sequence(value: dict | list, key: str) -> list[dict] | None:
     """Edit one sequence while preserving legacy IDs that have no integer equivalent."""
+    if isinstance(value, list) and len(value) == 1:
+        value = value[0]
     try:
         sequence = MultiGazeValue.model_validate(value)
     except ValidationError as error:
@@ -211,7 +213,7 @@ def render_gaze_sequence(value: dict, key: str) -> dict | None:
             return None
         targets.append(step.model_dump())
     loop = st.checkbox("Loop through targets", value=value.get("loop", False), key=f"{key}_loop")
-    return {**value, "gaze_targets": targets, "loop": loop}
+    return [{**value, "gaze_targets": targets, "loop": loop}]
 
 
 def _render_gaze_content(content: list, key_prefix: str) -> list:

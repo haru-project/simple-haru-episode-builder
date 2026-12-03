@@ -108,6 +108,20 @@ class MultiGazeValue(BaseModel):
     loop: bool = Field(default=False, description="Whether to loop through targets")
 
 
+def canonical_gaze_action(action: dict) -> dict:
+    """Wrap object-form gaze sequences on export without changing the working task."""
+    content = action.get("action_content")
+    if not isinstance(content, list):
+        return action
+    blocks = []
+    for block in content:
+        if (isinstance(block, dict) and block.get("value_type") == ContentType.JSON_GAZE_MULTI_INDIVIDUAL
+                and isinstance(block.get("value"), dict)):
+            block = {**block, "value": [block["value"]]}
+        blocks.append(block)
+    return {**action, "action_content": blocks}
+
+
 class ShareVideoArgs(BaseModel):
     """Video arguments for HARU_SHARE."""
 
@@ -256,4 +270,4 @@ class Action(BaseModel):
         else:
             data["action_content"] = []
 
-        return data
+        return canonical_gaze_action(data)

@@ -6,6 +6,8 @@ import json
 import streamlit as st
 from pathlib import Path
 
+from src.models.actions import canonical_gaze_action
+
 st.title("🎬 Scenario Builder")
 st.caption("Combine Tasks into a single Episode with sequential actions")
 
@@ -104,7 +106,7 @@ def build_episode(tasks: list[dict], episode_config: dict) -> dict:
             if "action_content" in action:
                 new_action["action_content"] = action["action_content"]
 
-            episode["actions"].append(new_action)
+            episode["actions"].append(canonical_gaze_action(new_action))
             task_action_ids.append(current_action_id)
             current_action_id += 1
 
