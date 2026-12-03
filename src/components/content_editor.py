@@ -1,7 +1,10 @@
 """Content editor component for action_content field."""
 
 import json
+import pandas as pd
 import streamlit as st
+from pydantic import ValidationError
+from ..models.actions import GazeTarget, LegacyGazeTarget, MultiGazeValue
 from ..utils.constants import CONTENT_TYPES_BY_ACTION
 
 
@@ -158,13 +161,68 @@ def _render_conversate_content(content: list, key_prefix: str) -> list:
     return result if result else []
 
 
+def render_gaze_sequence(value: dict, key: str) -> dict | None:
+    """Edit one sequence while preserving legacy IDs that have no integer equivalent."""
+    try:
+        sequence = MultiGazeValue.model_validate(value)
+    except ValidationError as error:
+        st.error(f"Invalid saved gaze sequence: {error}")
+        return None
+    columns = {"target": [], "duration": []}
+    legacy_ids = set()
+    for step in sequence.gaze_targets:
+        if isinstance(step, GazeTarget):
+            target = step.target
+            label = target if target == "group" else json.dumps(target)
+        else:
+            label = step.user_id
+            if label == "-2":
+                label = "group"
+            elif not (label.isascii() and label.isdecimal() and len(label) <= 10
+                      and str(int(label)) == label and int(label) <= 2**31 - 1):
+                legacy_ids.add(label)
+        columns["target"].append(label)
+        columns["duration"].append(step.duration)
+
+    edited = st.data_editor(
+        pd.DataFrame(columns).astype({"target": "string", "duration": "Int64"}),
+        key=f"{key}_rows", num_rows="dynamic", hide_index=True,
+        column_config={
+            "target": st.column_config.TextColumn(
+                "Target", required=True, help='Enter a person ID, group, or an ordered list such as [7, 12].',
+            ),
+            "duration": st.column_config.NumberColumn(
+                "Milliseconds per target", required=True, min_value=0, max_value=2**32 - 1, step=1,
+            ),
+        },
+    )
+    targets = []
+    for index, row in enumerate(edited.to_dict("records"), start=1):
+        label = str(row["target"]).strip()
+        duration = row["duration"]
+        try:
+            if label in legacy_ids:
+                step = LegacyGazeTarget(user_id=label, duration=duration)
+            else:
+                target = "group" if label == "group" else json.loads(label)
+                step = GazeTarget(target=target, duration=duration)
+        except (ValueError, TypeError):
+            st.error(f"Step {index} needs a person ID, group, or a nonempty list of IDs and a valid duration.")
+            return None
+        targets.append(step.model_dump())
+    loop = st.checkbox("Loop through targets", value=value.get("loop", False), key=f"{key}_loop")
+    return {**value, "gaze_targets": targets, "loop": loop}
+
+
 def _render_gaze_content(content: list, key_prefix: str) -> list:
     """Render content editor for HARU_GAZE."""
     st.markdown("##### Gaze Content")
 
+    options = ["(empty)", "GAZE_INDIVIDUAL", "JSON_GAZE_MULTI_INDIVIDUAL", "GAZE_STOP"]
+    current_type = content[0].get("value_type") if isinstance(content, list) and content else None
     content_type = st.selectbox(
-        "Gaze Content Type",
-        options=["(empty)", "GAZE_INDIVIDUAL", "JSON_GAZE_MULTI_INDIVIDUAL", "GAZE_STOP"],
+        "Gaze Content Type", options=options,
+        index=options.index(current_type) if current_type in options else 0,
         key=f"{key_prefix}_gaze_type",
     )
 
@@ -192,54 +250,13 @@ def _render_gaze_content(content: list, key_prefix: str) -> list:
     if content_type == "JSON_GAZE_MULTI_INDIVIDUAL":
         st.markdown("**Gaze Targets:**")
 
-        targets_key = f"{key_prefix}_gaze_targets"
-        if targets_key not in st.session_state:
-            # Try to extract from existing content
-            if content and isinstance(content, list) and content:
-                existing_value = content[0].get("value", {})
-                if isinstance(existing_value, dict):
-                    st.session_state[targets_key] = existing_value.get("gaze_targets", [])
-                else:
-                    st.session_state[targets_key] = []
-            else:
-                st.session_state[targets_key] = []
-
-        targets = st.session_state[targets_key]
-
-        new_targets = []
-        for i, target in enumerate(targets):
-            col1, col2, col3 = st.columns([2, 2, 1])
-            with col1:
-                user_id = st.text_input(
-                    "User ID",
-                    value=target.get("user_id", "1"),
-                    key=f"{key_prefix}_tgt_{i}_uid",
-                    label_visibility="collapsed",
-                )
-            with col2:
-                duration = st.number_input(
-                    "Duration (ms)",
-                    value=target.get("duration", 5000),
-                    min_value=0,
-                    step=1000,
-                    key=f"{key_prefix}_tgt_{i}_dur",
-                    label_visibility="collapsed",
-                )
-            with col3:
-                if st.button("✕", key=f"{key_prefix}_tgt_{i}_del"):
-                    targets.pop(i)
-                    st.rerun()
-            new_targets.append({"user_id": user_id, "duration": int(duration)})
-
-        if st.button("+ Add Target", key=f"{key_prefix}_add_tgt"):
-            targets.append({"user_id": str(len(targets) + 1), "duration": 5000})
-            st.rerun()
-
-        loop = st.checkbox("Loop through targets", key=f"{key_prefix}_gaze_loop")
-        metainfo = st.text_input("Metainfo", value="", key=f"{key_prefix}_multi_meta")
-
+        current = content[0] if isinstance(content, list) and content else {}
+        value = render_gaze_sequence(current.get("value", {"gaze_targets": []}), key_prefix)
+        if value is None:
+            st.stop()
+        metainfo = st.text_input("Metainfo", value=current.get("metainfo", ""), key=f"{key_prefix}_multi_meta")
         return [{
-            "value": {"gaze_targets": new_targets, "loop": loop},
+            "value": value,
             "value_type": "JSON_GAZE_MULTI_INDIVIDUAL",
             "metainfo": metainfo,
         }]

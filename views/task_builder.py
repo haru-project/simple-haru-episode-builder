@@ -7,6 +7,7 @@ import re
 import streamlit as st
 from pathlib import Path
 
+from src.components.content_editor import render_gaze_sequence
 from src.services.template_service import TemplateService
 from src.utils.constants import DEFAULT_TEMPLATE_PATH, ACTION_TYPES, GAZE_MODES, SHARE_MODES, SHARE_TYPES, SHARE_SUBTYPES, IMAGE_SUBTYPES, REQUEST_TYPES
 
@@ -153,6 +154,18 @@ BLOCK_TEMPLATES = {
                 ],
             },
         ],
+    },
+    "Timed gaze sequence": {
+        "action_type": "HARU_GAZE",
+        "fields": [],
+        "build": lambda vals: {
+            "action_type": "HARU_GAZE",
+            "action_arguments": {"gaze_arguments": {"gaze_mode": "TRACK_PERSON"}},
+            "action_content": [{
+                "value_type": "JSON_GAZE_MULTI_INDIVIDUAL",
+                "value": {"gaze_targets": [{"target": "group", "duration": 1000}], "loop": False},
+            }],
+        },
     },
     "Request iPads": {
         "action_type": "HARU_REQUEST",
@@ -1038,6 +1051,14 @@ def render_action_panel(action: dict):
             content = action.get("action_content", [])
             if content and content != [{}]:
                 st.markdown("#### 📍 Targets")
+                for index, block in enumerate(content if isinstance(content, list) else []):
+                    if block.get("value_type") == "JSON_GAZE_MULTI_INDIVIDUAL" and isinstance(block.get("value"), dict):
+                        key = f"gaze_{selected_name}_{aid}_{index}"
+                        with st.form(key):
+                            value = render_gaze_sequence(block["value"], key)
+                            if st.form_submit_button("Apply gaze sequence") and value is not None:
+                                block["value"] = value
+                                st.rerun()
                 st.json(content)
 
         elif atype == "SHARE":

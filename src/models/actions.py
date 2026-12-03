@@ -1,8 +1,8 @@
 """Action models for Haru episodes."""
 
 from enum import Enum
-from typing import Any, Optional, Union
-from pydantic import BaseModel, Field
+from typing import Annotated, Any, Literal, Optional, Union
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ActionType(str, Enum):
@@ -85,17 +85,26 @@ class TTSEntry(BaseModel):
     routine: Optional[int] = Field(default=None, description="Routine ID for animation")
 
 
-class GazeTarget(BaseModel):
-    """Single gaze target for multi-individual gaze."""
+PersonId = Annotated[int, Field(strict=True, ge=0, le=2**31 - 1)]
+Milliseconds = Annotated[int, Field(strict=True, ge=0, le=2**32 - 1)]
 
-    user_id: str = Field(..., description="User ID to gaze at")
-    duration: int = Field(..., description="Duration in milliseconds")
+
+class GazeTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    target: PersonId | Literal["group"] | Annotated[list[PersonId], Field(min_length=1)]
+    duration: Milliseconds
+
+
+class LegacyGazeTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: str
+    duration: Milliseconds
 
 
 class MultiGazeValue(BaseModel):
     """Value for JSON_GAZE_MULTI_INDIVIDUAL content type."""
 
-    gaze_targets: list[GazeTarget] = Field(..., description="List of gaze targets")
+    gaze_targets: list[GazeTarget | LegacyGazeTarget] = Field(..., description="List of gaze targets")
     loop: bool = Field(default=False, description="Whether to loop through targets")
 
 

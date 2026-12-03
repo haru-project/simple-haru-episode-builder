@@ -57,6 +57,7 @@ Insert actions using predefined block templates, each with a **Content** or **Go
 | Block | Action Type | Description |
 |-------|-------------|-------------|
 | Conversate | CONVERSATE | TTS speech with voice genre and routine |
+| Timed gaze sequence | GAZE | Enter a local person ID, `group`, or an ordered list such as `[7, 12]`. Duration is in milliseconds per target. |
 | Converse & Gaze | CONVERSATE + GAZE | Bonded speech and gaze (GROUP or GAZE_INDIVIDUAL) |
 | Request iPads | REQUEST | Request avatars, drawings, photos, or text from iPads |
 | Share Video | SHARE | Display video on projector with loop/mute/wait options |
