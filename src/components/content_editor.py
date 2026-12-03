@@ -251,7 +251,8 @@ def _render_gaze_content(content: list, key_prefix: str) -> list:
         st.markdown("**Gaze Targets:**")
 
         current = content[0] if isinstance(content, list) and content else {}
-        value = render_gaze_sequence(current.get("value", {"gaze_targets": []}), key_prefix)
+        existing = current.get("value") if current.get("value_type") == content_type else None
+        value = render_gaze_sequence(existing if existing is not None else {"gaze_targets": []}, key_prefix)
         if value is None:
             st.stop()
         metainfo = st.text_input("Metainfo", value=current.get("metainfo", ""), key=f"{key_prefix}_multi_meta")

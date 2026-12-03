@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -36,4 +37,20 @@ class GazeSequenceTest(unittest.TestCase):
                 f"st.json(render_gaze_sequence({{'gaze_targets': {steps!r}}}, 'seq'))"
             ).run()
             self.assertFalse(app.exception)
-            self.assertTrue(app.json)
+            self.assertEqual(json.loads(app.json[0].value)["gaze_targets"], steps)
+
+    def test_task_builder_applies_mixed_sequence_to_working_task(self):
+        app = AppTest.from_file("views/task_builder.py").run()
+        templates = app.selectbox[0]
+        templates.select(next(option for option in templates.options if option.startswith("Complex -"))).run()
+        app.button(key="btn_11").click().run()
+        rows = pd.DataFrame({"target": ["7", "group", "[4, 9]"], "duration": [10, 20, 30]})
+        with patch("streamlit.data_editor", return_value=rows):
+            next(button for button in app.button if button.label == "Apply gaze sequence").click().run()
+        self.assertFalse(app.exception)
+        action = next(a for a in app.session_state["working_task"]["actions"] if a["action_id"] == 11)
+        self.assertEqual(action["action_content"][0]["value"], {
+            "gaze_targets": [{"target": 7, "duration": 10}, {"target": "group", "duration": 20},
+                             {"target": [4, 9], "duration": 30}],
+            "loop": True,
+        })
