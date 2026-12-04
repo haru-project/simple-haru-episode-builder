@@ -63,6 +63,27 @@ def _build_goal(
     return json.dumps(goal, ensure_ascii=False)
 
 
+def _build_gaze_companion(vals: dict) -> dict:
+    return {
+        "action_type": "HARU_GAZE",
+        "_bond": True,
+        "action_arguments": {
+            "gaze_arguments": {
+                "gaze_mode": "GROUP" if vals["gaze_type"] == "GROUP" else "TRACK_PERSON",
+            }
+        },
+        "action_content": [{}] if vals["gaze_type"] == "GROUP" else [
+            {
+                "user_id": {
+                    "haru_id": vals.get("gaze_haru_id") or "haru-jp",
+                    "local_id": int(vals.get("gaze_local_id", 1)),
+                },
+                "value_type": "GAZE_INDIVIDUAL",
+            }
+        ],
+    }
+
+
 BLOCK_TEMPLATES = {
     "Conversate": {
         "action_type": "HARU_CONVERSATE",
@@ -97,7 +118,7 @@ BLOCK_TEMPLATES = {
     },
     "Converse & Gaze": {
         "action_type": "HARU_CONVERSATE",
-        "multi": True,
+        "build_goal_companion": _build_gaze_companion,
         "fields": [
             {"name": "tts", "label": "TTS Text", "type": "text_area", "required": True,
              "help": "The robot's speech text."},
@@ -136,24 +157,7 @@ BLOCK_TEMPLATES = {
                     }
                 ],
             },
-            {
-                "action_type": "HARU_GAZE",
-                "_bond": True,
-                "action_arguments": {
-                    "gaze_arguments": {
-                        "gaze_mode": "GROUP" if vals["gaze_type"] == "GROUP" else "TRACK_PERSON",
-                    }
-                },
-                "action_content": [{}] if vals["gaze_type"] == "GROUP" else [
-                    {
-                        "user_id": {
-                            "haru_id": vals.get("gaze_haru_id") or "haru-jp",
-                            "local_id": int(vals.get("gaze_local_id", 1)),
-                        },
-                        "value_type": "GAZE_INDIVIDUAL",
-                    }
-                ],
-            },
+            _build_gaze_companion(vals),
         ],
     },
     "Timed gaze sequence": {
@@ -978,18 +982,14 @@ def render_action_panel(action: dict):
                                     goal_values["max_turns"], criteria, instructions,
                                     disable_summarize=goal_values.get("disable_summarize", False),
                                 )
-                                # For multi-action templates, build with companion values and add goal to first
-                                if tmpl.get("multi"):
-                                    build_vals = {**field_values, **companion_values}
-                                    action_list = tmpl["build"](build_vals)
-                                    action_list[0]["action_goal"] = goal_str
-                                    action_list[0]["action_content"] = []
-                                else:
-                                    action_list = [{
-                                        "action_type": tmpl["action_type"],
-                                        "action_goal": goal_str,
-                                        "action_content": [],
-                                    }]
+                                action_list = [{
+                                    "action_type": tmpl["action_type"],
+                                    "action_goal": goal_str,
+                                    "action_content": [],
+                                }]
+                                build_companion = tmpl.get("build_goal_companion")
+                                if build_companion:
+                                    action_list.append(build_companion(companion_values))
                             else:
                                 build_vals = {**field_values, **companion_values}
                                 result = tmpl["build"](build_vals)

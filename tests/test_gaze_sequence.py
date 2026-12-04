@@ -75,3 +75,36 @@ class GazeSequenceTest(unittest.TestCase):
         self.assertEqual(exported["actions"][0]["action_content"], [{**block, "value": [sequence]}])
         self.assertEqual(json.loads(exporter.export_json(exported)), exported)
         self.assertEqual(block["value"], sequence)
+
+    def test_converse_and_gaze_insertion_in_goal_and_content_modes(self):
+        for mode in ("🎯 Goal", "📄 Content"):
+            with self.subTest(mode=mode):
+                app = AppTest.from_file("views/task_builder.py").run()
+                templates = app.selectbox[0]
+                templates.select(next(option for option in templates.options if option.startswith("Complex -"))).run()
+                app.button(key="btn_11").click().run()
+                app.button(key="ins_after_11").click().run()
+                app.selectbox(key="block_type_11").select("Converse & Gaze").run()
+                app.radio(key="action_mode_11").set_value(mode).run()
+
+                if mode == "🎯 Goal":
+                    app.text_input(key="goal_id_11").set_value("greet")
+                    app.text_area(key="goal_desc_11").set_value("Greet the participants.")
+                else:
+                    app.text_area(key="block_field_11_tts").set_value("Hello!")
+                    app.selectbox(key="block_field_11_voice_genre").select("question")
+
+                app.button(key="confirm_insert_11").click().run()
+                self.assertFalse(app.exception)
+                actions = app.session_state["working_task"]["actions"]
+                converse, gaze = actions[11:13]
+                self.assertEqual(converse["action_type"], "HARU_CONVERSATE")
+                self.assertEqual(gaze["action_type"], "HARU_GAZE")
+                self.assertEqual(gaze["bond_action_ids"], [converse["action_id"]])
+                self.assertEqual(gaze["action_arguments"]["gaze_arguments"]["gaze_mode"], "GROUP")
+                if mode == "🎯 Goal":
+                    self.assertEqual(json.loads(converse["action_goal"])["id"], "greet")
+                    self.assertEqual(converse["action_content"], [])
+                else:
+                    speech = converse["action_content"][0]["value"][0]["tts"]
+                    self.assertEqual(speech, '<usel genre="question"> Hello! </usel>')
