@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import BinaryIO
 
+from ..models.actions import canonical_gaze_action
 from .validation_service import ValidationService, ValidationResult
 
 
@@ -69,6 +70,11 @@ class ImportExportService:
 
     def export_json(self, episode: dict, pretty: bool = True) -> str:
         """Export episode as JSON string."""
+        if isinstance(episode.get("actions"), list):
+            episode = {**episode, "actions": [
+                canonical_gaze_action(action) if isinstance(action, dict) else action
+                for action in episode["actions"]
+            ]}
         if pretty:
             return json.dumps(episode, indent=4, ensure_ascii=False)
         else:
@@ -78,7 +84,7 @@ class ImportExportService:
         """Export episode as a template with parameter definitions."""
         template_episode = episode.copy()
         template_episode["template"] = {"parameters": parameters}
-        return json.dumps(template_episode, indent=4, ensure_ascii=False)
+        return self.export_json(template_episode)
 
     def save_to_file(self, episode: dict, path: Path, pretty: bool = True) -> None:
         """Save episode to file."""

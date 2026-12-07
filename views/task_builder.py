@@ -7,6 +7,8 @@ import re
 import streamlit as st
 from pathlib import Path
 
+from src.components.content_editor import render_gaze_sequence
+from src.models.actions import canonical_gaze_action
 from src.services.template_service import TemplateService
 from src.utils.constants import DEFAULT_TEMPLATE_PATH, ACTION_TYPES, GAZE_MODES, SHARE_MODES, SHARE_TYPES, SHARE_SUBTYPES, IMAGE_SUBTYPES, REQUEST_TYPES
 
@@ -61,6 +63,27 @@ def _build_goal(
     return json.dumps(goal, ensure_ascii=False)
 
 
+def _build_gaze_companion(vals: dict) -> dict:
+    return {
+        "action_type": "HARU_GAZE",
+        "_bond": True,
+        "action_arguments": {
+            "gaze_arguments": {
+                "gaze_mode": "GROUP" if vals["gaze_type"] == "GROUP" else "TRACK_PERSON",
+            }
+        },
+        "action_content": [{}] if vals["gaze_type"] == "GROUP" else [
+            {
+                "user_id": {
+                    "haru_id": vals.get("gaze_haru_id") or "haru-jp",
+                    "local_id": int(vals.get("gaze_local_id", 1)),
+                },
+                "value_type": "GAZE_INDIVIDUAL",
+            }
+        ],
+    }
+
+
 BLOCK_TEMPLATES = {
     "Conversate": {
         "action_type": "HARU_CONVERSATE",
@@ -95,7 +118,7 @@ BLOCK_TEMPLATES = {
     },
     "Converse & Gaze": {
         "action_type": "HARU_CONVERSATE",
-        "multi": True,
+        "build_goal_companion": _build_gaze_companion,
         "fields": [
             {"name": "tts", "label": "TTS Text", "type": "text_area", "required": True,
              "help": "The robot's speech text."},
@@ -134,25 +157,20 @@ BLOCK_TEMPLATES = {
                     }
                 ],
             },
-            {
-                "action_type": "HARU_GAZE",
-                "_bond": True,
-                "action_arguments": {
-                    "gaze_arguments": {
-                        "gaze_mode": "GROUP" if vals["gaze_type"] == "GROUP" else "TRACK_PERSON",
-                    }
-                },
-                "action_content": [{}] if vals["gaze_type"] == "GROUP" else [
-                    {
-                        "user_id": {
-                            "haru_id": vals.get("gaze_haru_id") or "haru-jp",
-                            "local_id": int(vals.get("gaze_local_id", 1)),
-                        },
-                        "value_type": "GAZE_INDIVIDUAL",
-                    }
-                ],
-            },
+            _build_gaze_companion(vals),
         ],
+    },
+    "Timed gaze sequence": {
+        "action_type": "HARU_GAZE",
+        "fields": [],
+        "build": lambda vals: {
+            "action_type": "HARU_GAZE",
+            "action_arguments": {"gaze_arguments": {"gaze_mode": "TRACK_PERSON"}},
+            "action_content": [{
+                "value_type": "JSON_GAZE_MULTI_INDIVIDUAL",
+                "value": [{"gaze_targets": [{"target": "group", "duration": 1000}], "loop": False}],
+            }],
+        },
     },
     "Request iPads": {
         "action_type": "HARU_REQUEST",
@@ -307,7 +325,7 @@ def _order_action_keys(action: dict) -> dict:
     for key in action:
         if key not in ordered:
             ordered[key] = action[key]
-    return ordered
+    return canonical_gaze_action(ordered)
 
 
 def prepare_for_save(task: dict) -> dict:
@@ -964,18 +982,14 @@ def render_action_panel(action: dict):
                                     goal_values["max_turns"], criteria, instructions,
                                     disable_summarize=goal_values.get("disable_summarize", False),
                                 )
-                                # For multi-action templates, build with companion values and add goal to first
-                                if tmpl.get("multi"):
-                                    build_vals = {**field_values, **companion_values}
-                                    action_list = tmpl["build"](build_vals)
-                                    action_list[0]["action_goal"] = goal_str
-                                    action_list[0]["action_content"] = []
-                                else:
-                                    action_list = [{
-                                        "action_type": tmpl["action_type"],
-                                        "action_goal": goal_str,
-                                        "action_content": [],
-                                    }]
+                                action_list = [{
+                                    "action_type": tmpl["action_type"],
+                                    "action_goal": goal_str,
+                                    "action_content": [],
+                                }]
+                                build_companion = tmpl.get("build_goal_companion")
+                                if build_companion:
+                                    action_list.append(build_companion(companion_values))
                             else:
                                 build_vals = {**field_values, **companion_values}
                                 result = tmpl["build"](build_vals)
@@ -1038,6 +1052,14 @@ def render_action_panel(action: dict):
             content = action.get("action_content", [])
             if content and content != [{}]:
                 st.markdown("#### 📍 Targets")
+                for index, block in enumerate(content if isinstance(content, list) else []):
+                    if block.get("value_type") == "JSON_GAZE_MULTI_INDIVIDUAL":
+                        key = f"gaze_{selected_name}_{aid}_{index}"
+                        with st.form(key):
+                            value = render_gaze_sequence(block.get("value"), key)
+                            if st.form_submit_button("Apply gaze sequence") and value is not None:
+                                block["value"] = value
+                                st.rerun()
                 st.json(content)
 
         elif atype == "SHARE":
